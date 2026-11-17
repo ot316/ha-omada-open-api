@@ -27,6 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import dt as dt_util
 
+from .clients import new_client_macs
 from .const import (
     CONF_ENABLE_CLIENT_BANDWIDTH_SENSORS,
     CONF_ENABLE_CLIENT_SIGNAL_SENSORS,
@@ -1736,7 +1737,9 @@ async def async_setup_entry(  # pylint: disable=too-many-locals,too-many-stateme
             coord: OmadaClientCoordinator = client_coord,
         ) -> None:
             """Add sensors for newly discovered clients."""
-            new_macs = set(coord.data.keys()) - known_client_macs
+            new_macs = new_client_macs(
+                known_client_macs, coord.data, coord.selected_client_macs
+            )
             if not new_macs:
                 return
 

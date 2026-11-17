@@ -14,7 +14,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .api import OmadaApiError
-from .clients import normalize_client_mac
+from .clients import new_client_macs, normalize_client_mac
 from .const import DOMAIN, POE_PORT_PATCH_FALLBACK_ERRORS
 from .coordinator import OmadaClientCoordinator, OmadaSiteCoordinator
 from .entity import OmadaEntity
@@ -186,7 +186,9 @@ async def async_setup_entry(  # pylint: disable=too-many-branches,too-many-state
             coord: OmadaClientCoordinator = client_coord,
         ) -> None:
             """Add block/unblock switches for newly discovered clients."""
-            new_macs = set(coord.data.keys()) - known_client_macs
+            new_macs = new_client_macs(
+                known_client_macs, coord.data, coord.selected_client_macs
+            )
             if not new_macs:
                 return
 

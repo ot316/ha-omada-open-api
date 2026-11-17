@@ -2,10 +2,16 @@
 
 ``track_clients`` adds clients to the tracked-client option (by MAC, or every
 currently connected client with ``all_connected``) and ``untrack_clients``
-removes them, so clients can be tracked without opening the options flow. A
-changed option reloads the entry through the existing update listener, which
-creates the new client devices and removes deselected ones; an unchanged
-option is left alone so nothing reloads.
+removes them, so clients can be tracked without opening the options flow.
+
+While client coordinators are running, a change is applied live: the
+coordinators poll the new selection, the platforms add the new clients'
+entities from that poll, and an untracked client's device (with its entities)
+is removed, so the rest of the integration stays available. The stored option
+is updated too, marked as already applied so the update listener doesn't
+reload. Setups the live path doesn't cover (no client coordinators yet,
+auto-discovered trackers, application traffic sensors) keep the reload through
+the update listener. An unchanged option is left alone so nothing reloads.
 """
 
 from __future__ import annotations
@@ -16,11 +22,11 @@ from typing import TYPE_CHECKING
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 import probatio as vol
 
 from .clients import normalize_client_mac
-from .const import CONF_SELECTED_CLIENTS, DOMAIN
+from .const import CONF_AUTO_DISCOVER_CLIENT_TRACKERS, CONF_SELECTED_CLIENTS, DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -114,13 +120,62 @@ def _connected_macs(entry: OmadaConfigEntry) -> list[str]:
     return macs
 
 
+def _can_apply_live(entry: OmadaConfigEntry) -> bool:
+    """Return whether a tracked-client change can be applied without a reload.
+
+    Needs running client coordinators, and no auto-discovered trackers or
+    application traffic sensors, whose entities are only built at setup.
+    """
+    rd = entry.runtime_data
+    manager = rd.auto_client_manager
+    return (
+        bool(rd.client_coordinators)
+        and not rd.app_traffic_coordinators
+        and not entry.options.get(CONF_AUTO_DISCOVER_CLIENT_TRACKERS, False)
+        and not (manager is not None and manager.records)
+    )
+
+
 def _set_selected(
     hass: HomeAssistant, entry: OmadaConfigEntry, selected: list[str]
+) -> bool:
+    """Store a new tracked-client list, applying it live where possible.
+
+    Returns:
+        True when the change was applied live (the caller refreshes the
+        coordinators); False when the update listener reloads the entry.
+
+    """
+    live = _can_apply_live(entry)
+    options = {**entry.options, CONF_SELECTED_CLIENTS: selected}
+    if live:
+        for coordinator in entry.runtime_data.client_coordinators:
+            coordinator.selected_client_macs = set(selected)
+        # Mark it applied before storing it: the update listener starts at
+        # once, compares against this snapshot, finds nothing left to do and
+        # doesn't reload.
+        entry.runtime_data.prev_options = dict(options)
+    hass.config_entries.async_update_entry(entry, options=options)
+    return live
+
+
+async def _refresh_clients(entry: OmadaConfigEntry) -> None:
+    """Poll the client coordinators so the platforms see the new selection."""
+    for coordinator in entry.runtime_data.client_coordinators:
+        await coordinator.async_refresh()
+
+
+def _remove_client_devices(
+    hass: HomeAssistant, entry: OmadaConfigEntry, macs: set[str]
 ) -> None:
-    """Store a new tracked-client list; the update listener reloads the entry."""
-    hass.config_entries.async_update_entry(
-        entry, options={**entry.options, CONF_SELECTED_CLIENTS: selected}
-    )
+    """Remove the devices (and so the entities) of untracked clients."""
+    device_registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
+        if any(
+            domain == DOMAIN and normalize_client_mac(value) in macs
+            for domain, value in device.identifiers
+        ):
+            device_registry.async_remove_device(device.id)
 
 
 def async_setup_services(hass: HomeAssistant) -> None:
@@ -144,8 +199,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
             if normalize_client_mac(mac) not in known:
                 known.add(normalize_client_mac(mac))
                 added.append(mac)
-        if added:
-            _set_selected(hass, entry, selected + added)
+        if added and _set_selected(hass, entry, selected + added):
+            await _refresh_clients(entry)
         added_json: list[JsonValueType] = list(added)
         return {"added": added_json, "tracked": len(selected) + len(added)}
 
@@ -156,8 +211,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         selected: list[str] = list(entry.options.get(CONF_SELECTED_CLIENTS, []))
         kept = [m for m in selected if normalize_client_mac(m) not in drop]
         removed = [m for m in selected if normalize_client_mac(m) in drop]
-        if removed:
-            _set_selected(hass, entry, kept)
+        if removed and _set_selected(hass, entry, kept):
+            _remove_client_devices(hass, entry, drop)
+            await _refresh_clients(entry)
         removed_json: list[JsonValueType] = list(removed)
         return {"removed": removed_json, "tracked": len(kept)}
 

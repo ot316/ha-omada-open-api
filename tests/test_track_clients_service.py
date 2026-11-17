@@ -42,7 +42,11 @@ def _entry(
         "all_clients": [{"mac": mac, "name": mac} for mac in (online or [])]
     }
     entry.runtime_data = MagicMock(
-        spec=OmadaRuntimeData, coordinators={"site": coordinator}
+        spec=OmadaRuntimeData,
+        coordinators={"site": coordinator},
+        client_coordinators=[],  # no live path: these exercise the reload path
+        app_traffic_coordinators=[],
+        auto_client_manager=None,
     )
     return entry
 

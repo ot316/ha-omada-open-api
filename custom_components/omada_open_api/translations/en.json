@@ -807,7 +807,7 @@
         },
         "track_clients": {
             "name": "Track clients",
-            "description": "Adds clients to the tracked clients, as ticking them in the integration's options would, and reloads the integration if anything changed.",
+            "description": "Adds clients to the tracked clients, as ticking them in the integration's options would. The new clients' entities are added without reloading the integration (it reloads only when auto-discovered trackers or application traffic sensors are in use).",
             "fields": {
                 "config_entry_id": {
                     "name": "Config entry ID",
@@ -825,7 +825,7 @@
         },
         "untrack_clients": {
             "name": "Untrack clients",
-            "description": "Removes clients from the tracked clients (their devices and entities are removed) and reloads the integration if anything changed.",
+            "description": "Removes clients from the tracked clients; their devices and entities are removed without reloading the integration (it reloads only when auto-discovered trackers or application traffic sensors are in use).",
             "fields": {
                 "config_entry_id": {
                     "name": "Config entry ID",

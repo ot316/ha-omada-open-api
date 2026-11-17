@@ -14,6 +14,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 
+from .clients import new_client_macs
 from .const import CONF_ENABLE_VPN_SENSORS, DOMAIN
 from .coordinator import (
     OmadaClientCoordinator,
@@ -222,7 +223,9 @@ async def async_setup_entry(
             coord: OmadaClientCoordinator = client_coord,
         ) -> None:
             """Add binary sensors for newly discovered clients."""
-            new_macs = set(coord.data.keys()) - known_client_macs
+            new_macs = new_client_macs(
+                known_client_macs, coord.data, coord.selected_client_macs
+            )
             if not new_macs:
                 return
 

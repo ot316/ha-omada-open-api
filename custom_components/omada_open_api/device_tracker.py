@@ -221,6 +221,9 @@ async def async_setup_entry(
         ) -> None:
             """Add new device tracker entities for newly discovered clients."""
             new_entities: list[OmadaClientTracker] = []
+            # Forget clients no longer tracked (untrack_clients), so tracking
+            # them again creates their entities again.
+            tracked.intersection_update(coord.data.keys() | coord.selected_client_macs)
             for mac in coord.data:
                 if mac not in tracked:
                     _LOGGER.debug("Adding device tracker for client %s", mac)
