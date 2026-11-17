@@ -880,7 +880,12 @@ async def async_reload_entry(hass: HomeAssistant, entry: OmadaConfigEntry) -> No
             for k in current_data.keys() | previous_data.keys()
             if current_data.get(k) != previous_data.get(k)
         }
-        if changed_keys and changed_keys <= token_keys:
+        if not changed_keys:
+            # Nothing left to apply: e.g. the track/untrack services already
+            # applied a tracked-client change live and updated the snapshot.
+            _LOGGER.debug("Skipping reload — nothing changed since the last apply")
+            return
+        if changed_keys <= token_keys:
             _LOGGER.debug("Skipping reload — only auth tokens changed")
             if rd:
                 rd.prev_data = current_data

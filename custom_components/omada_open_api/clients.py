@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 
 def normalize_client_mac(mac: str) -> str:
@@ -84,3 +87,25 @@ def process_client(client: dict[str, Any]) -> dict[str, Any]:
         "power_save": client.get("powerSave", False),
         "auth_status": client.get("authStatus"),
     }
+
+
+def new_client_macs(
+    known: set[str], data: Mapping[str, Any], selected: Iterable[str]
+) -> set[str]:
+    """Return the clients a platform hasn't made entities for yet.
+
+    First forgets clients that are no longer tracked (neither in the
+    coordinator's data nor its selection, e.g. after untrack_clients), so
+    tracking them again creates their entities again.
+
+    Args:
+        known: MACs the platform already made entities for (updated in place).
+        data: The client coordinator's data, keyed by MAC.
+        selected: The client coordinator's tracked MACs.
+
+    Returns:
+        MACs in the data the platform doesn't know yet.
+
+    """
+    known.intersection_update(data.keys() | set(selected))
+    return set(data.keys()) - known

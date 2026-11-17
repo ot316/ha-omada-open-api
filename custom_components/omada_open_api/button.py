@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .api import OmadaApiError
+from .clients import new_client_macs
 from .const import DOMAIN
 from .coordinator import (
     OmadaClientCoordinator,
@@ -103,7 +104,9 @@ async def async_setup_entry(
             coord: OmadaClientCoordinator = client_coord,
         ) -> None:
             """Add reconnect buttons for newly discovered wireless clients."""
-            new_macs = set(coord.data.keys()) - known_client_macs
+            new_macs = new_client_macs(
+                known_client_macs, coord.data, coord.selected_client_macs
+            )
             if not new_macs:
                 return
 
