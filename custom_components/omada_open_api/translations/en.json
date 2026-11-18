@@ -848,7 +848,7 @@
         },
         "rename_client": {
             "name": "Rename client",
-            "description": "Sets a client's name on the controller (as the Omada app does) and renames its device in Home Assistant straight away, without reloading the integration. An empty name clears it, so the host name or MAC shows again.",
+            "description": "Sets a client's name on the controller (as the Omada app does) and renames its device in Home Assistant straight away, without reloading the integration; it replaces a name the device was given in Home Assistant. An empty name clears it, so the host name or MAC shows again.",
             "fields": {
                 "config_entry_id": {
                     "name": "Config entry ID",
