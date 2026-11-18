@@ -191,3 +191,22 @@ async def test_rename_validates(hass: HomeAssistant, data: dict, key: str) -> No
         client.set_client_name.assert_not_awaited()
     finally:
         patcher.stop()
+
+
+async def test_rename_replaces_a_name_set_in_home_assistant(
+    hass: HomeAssistant,
+) -> None:
+    """Renaming from HA is an explicit choice, so it clears an HA-only name."""
+    entry, patcher, client = await _setup(hass)
+    try:
+        device = _device(hass, entry, WIRED)
+        dr.async_get(hass).async_update_device(device.id, name_by_user="Old HA name")
+        client.get_clients.return_value = _clients(**{WIRED: "Kitchen tablet"})
+        await _rename(hass, WIRED, "Kitchen tablet")
+        await hass.async_block_till_done()
+
+        device = _device(hass, entry, WIRED)
+        assert device.name_by_user is None
+        assert device.name == "Kitchen tablet"
+    finally:
+        patcher.stop()

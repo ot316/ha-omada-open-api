@@ -294,6 +294,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_key="rename_failed",
                 translation_placeholders={"mac": client_mac},
             ) from err
+        # Renaming here is an explicit choice, so it replaces a name the device
+        # was given in HA (which would otherwise keep showing instead).
+        registry = dr.async_get(hass)
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, client_mac), entry.entry_id
+        )
+        if device is not None and device.name_by_user:
+            registry.async_update_device(device.id, name_by_user=None)
         # Poll now: the device is renamed from the controller's answer.
         await _refresh_clients(entry)
 
