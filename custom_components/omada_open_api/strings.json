@@ -782,6 +782,15 @@
         },
         "no_clients_given": {
             "message": "Give at least one MAC address, or set all_connected."
+        },
+        "invalid_client_name": {
+            "message": "\"{name}\" can't be used as a client name: use 1 to 128 characters, not starting with a space, +, -, @ or = and not ending with a space."
+        },
+        "client_not_found": {
+            "message": "{mac} isn't a tracked or connected client."
+        },
+        "rename_failed": {
+            "message": "The controller couldn't rename {mac}."
         }
     },
     "issues": {
@@ -834,6 +843,24 @@
                 "macs": {
                     "name": "MAC addresses",
                     "description": "Clients to stop tracking."
+                }
+            }
+        },
+        "rename_client": {
+            "name": "Rename client",
+            "description": "Sets a client's name on the controller (as the Omada app does) and renames its device in Home Assistant straight away, without reloading the integration. An empty name clears it, so the host name or MAC shows again.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Config entry ID",
+                    "description": "Omada config entry to use. If omitted, the first loaded Omada integration is used."
+                },
+                "mac": {
+                    "name": "MAC address",
+                    "description": "The client to rename."
+                },
+                "name": {
+                    "name": "Name",
+                    "description": "The new name (1 to 128 characters), or empty to clear it."
                 }
             }
         }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from functools import partial
 import logging
 import ssl
 from typing import TYPE_CHECKING, Any
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_VERIFY_SSL, Platform
+from homeassistant.core import callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -73,7 +75,7 @@ from .coordinator import (
     OmadaThreatHeatmapCoordinator,
     OmadaWanSpeedTestCoordinator,
 )
-from .devices import normalize_site_id
+from .devices import async_sync_client_device_names, normalize_site_id
 from .services import async_get_loaded_entry, async_setup_services
 from .types import OmadaConfigEntry, OmadaRuntimeData
 
@@ -641,6 +643,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: OmadaConfigEntry) -> boo
             # Perform initial data fetch
             await client_coordinator.async_config_entry_first_refresh()
             client_coordinators.append(client_coordinator)
+            # Keep client device names in step with the controller's names
+            entry.async_on_unload(
+                client_coordinator.async_add_listener(
+                    partial(
+                        _sync_client_names, hass, entry.entry_id, client_coordinator
+                    )
+                )
+            )
 
             _LOGGER.info(
                 "Initialized client coordinator for site '%s' with %d/%d clients found",
@@ -838,6 +848,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: OmadaConfigEntry) -> bo
     # No need to manually remove it
 
     return unload_ok
+
+
+@callback
+def _sync_client_names(
+    hass: HomeAssistant, entry_id: str, coordinator: OmadaClientCoordinator
+) -> None:
+    """Rename client devices after a poll, if the controller's names changed."""
+    async_sync_client_device_names(hass, entry_id, coordinator.data)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: OmadaConfigEntry) -> None:

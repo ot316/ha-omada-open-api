@@ -1,5 +1,9 @@
 """Services that manage which Omada clients are tracked.
 
+``rename_client`` sets a client's name on the controller; the client's device
+is renamed after the next poll, which it runs straight away (and names changed
+in the Omada app follow on the poll after they're made, see devices.py).
+
 ``track_clients`` adds clients to the tracked-client option (by MAC, or every
 currently connected client with ``all_connected``) and ``untrack_clients``
 removes them, so clients can be tracked without opening the options flow.
@@ -21,10 +25,11 @@ from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 import probatio as vol
 
+from .api import OmadaApiError
 from .clients import normalize_client_mac
 from .const import CONF_AUTO_DISCOVER_CLIENT_TRACKERS, CONF_SELECTED_CLIENTS, DOMAIN
 
@@ -40,8 +45,14 @@ ATTR_ALL_CONNECTED = "all_connected"
 
 SERVICE_TRACK_CLIENTS = "track_clients"
 SERVICE_UNTRACK_CLIENTS = "untrack_clients"
+SERVICE_RENAME_CLIENT = "rename_client"
+ATTR_MAC = "mac"
+ATTR_NAME = "name"
 
 _MAC_HEX = re.compile(r"^[0-9A-F]{12}$")
+# The controller's rule: empty (clears it), or 1-128 characters, not starting
+# with a space, +, -, @ or = and not ending with a space.
+_CLIENT_NAME = re.compile(r"^$|^[^ +\-@=]$|^[^ +\-@=].{0,126}[^ ]$")
 
 TRACK_CLIENTS_SCHEMA = vol.Schema(
     {
@@ -50,6 +61,14 @@ TRACK_CLIENTS_SCHEMA = vol.Schema(
         vol.Optional(ATTR_ALL_CONNECTED, default=False): cv.boolean,
     }
 )
+RENAME_CLIENT_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Required(ATTR_MAC): cv.string,
+        vol.Required(ATTR_NAME): vol.Any(None, cv.string),
+    }
+)
+
 UNTRACK_CLIENTS_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -178,6 +197,34 @@ def _remove_client_devices(
             device_registry.async_remove_device(device.id)
 
 
+def _client_site(entry: OmadaConfigEntry, mac: str) -> tuple[str, str]:
+    """Return the site and the controller's spelling of a known client's MAC.
+
+    Raises:
+        ServiceValidationError: The client isn't tracked or connected.
+
+    """
+    wanted = normalize_client_mac(mac)
+    rd = entry.runtime_data
+    for coordinator in rd.client_coordinators:
+        for client_mac in coordinator.data or {}:
+            if normalize_client_mac(client_mac) == wanted:
+                return coordinator.site_id, client_mac
+    for site_id, site_coordinator in rd.coordinators.items():
+        for client in (site_coordinator.data or {}).get("all_clients", []):
+            client_mac = client.get("mac")
+            if (
+                isinstance(client_mac, str)
+                and normalize_client_mac(client_mac) == wanted
+            ):
+                return site_id, client_mac
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="client_not_found",
+        translation_placeholders={"mac": mac},
+    )
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the client tracking services."""
 
@@ -223,6 +270,38 @@ def async_setup_services(hass: HomeAssistant) -> None:
         track_clients,
         schema=TRACK_CLIENTS_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    async def rename_client(call: ServiceCall) -> None:
+        """Set a client's name on the controller and rename its device."""
+        entry = async_get_loaded_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+        mac = _option_mac(call.data[ATTR_MAC])
+        name = (call.data[ATTR_NAME] or "").strip()
+        if not _CLIENT_NAME.match(name):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_client_name",
+                translation_placeholders={"name": name},
+            )
+        site_id, client_mac = _client_site(entry, mac)
+        try:
+            await entry.runtime_data.api_client.set_client_name(
+                site_id, client_mac, name
+            )
+        except OmadaApiError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="rename_failed",
+                translation_placeholders={"mac": client_mac},
+            ) from err
+        # Poll now: the device is renamed from the controller's answer.
+        await _refresh_clients(entry)
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RENAME_CLIENT,
+        rename_client,
+        schema=RENAME_CLIENT_SCHEMA,
     )
     hass.services.async_register(
         DOMAIN,

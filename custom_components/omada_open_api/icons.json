@@ -387,6 +387,9 @@
         },
         "untrack_clients": {
             "service": "mdi:account-minus-outline"
+        },
+        "rename_client": {
+            "service": "mdi:rename-outline"
         }
     }
 }
