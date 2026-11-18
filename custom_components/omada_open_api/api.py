@@ -754,6 +754,25 @@ class OmadaApiClient:
         _LOGGER.debug("Blocking client %s", client_mac)
         await self._authenticated_request("post", url)
 
+    async def set_client_name(self, site_id: str, client_mac: str, name: str) -> None:
+        """Set a client's name on the controller.
+
+        Args:
+            site_id: Site ID the client belongs to
+            client_mac: MAC address of the client
+            name: The new name (1-128 characters), or "" to clear it
+
+        Raises:
+            OmadaApiError: If the request fails
+
+        """
+        url = (
+            f"{self._api_url}/openapi/v1/{self._omada_id}"
+            f"/sites/{site_id}/clients/{client_mac}/name"
+        )
+        _LOGGER.debug("Renaming client %s", client_mac)
+        await self._authenticated_request("patch", url, json_data={"name": name})
+
     async def unblock_client(self, site_id: str, client_mac: str) -> None:
         """Unblock a client from the network.
 

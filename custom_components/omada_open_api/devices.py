@@ -6,6 +6,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 
@@ -189,6 +190,29 @@ def build_infra_device_info(
     )
 
 
+def client_device_name(client_mac: str, client_data: dict[str, Any]) -> str:
+    """Return a client device's name: its Omada name, host name, or MAC."""
+    return client_data.get("name") or client_data.get("host_name") or client_mac
+
+
+@callback
+def async_sync_client_device_names(
+    hass: HomeAssistant, entry_id: str, clients: dict[str, Any] | None
+) -> None:
+    """Rename client devices whose name changed on the controller.
+
+    Runs after each client poll, so a client renamed in the Omada app (or by
+    rename_client) is renamed in HA without a reload. A name the user gave the
+    device in HA (name_by_user) still shows instead.
+    """
+    registry = dr.async_get(hass)
+    for client_mac, client_data in (clients or {}).items():
+        device = registry.async_get_device_by_identifier((DOMAIN, client_mac), entry_id)
+        name = client_device_name(client_mac, client_data)
+        if device is not None and device.name != name:
+            registry.async_update_device(device.id, name=name)
+
+
 def build_client_device_info(
     client_mac: str,
     client_data: dict[str, Any],
@@ -196,7 +220,7 @@ def build_client_device_info(
     via_device_id: str | None,
 ) -> DeviceInfo:
     """Build DeviceInfo for a network client device (MAC-only connections)."""
-    client_name = client_data.get("name") or client_data.get("host_name") or client_mac
+    client_name = client_device_name(client_mac, client_data)
     device_info = DeviceInfo(
         identifiers={(DOMAIN, client_mac)},
         connections={("mac", client_mac)},
