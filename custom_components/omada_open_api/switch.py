@@ -15,7 +15,11 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .api import OmadaApiError
 from .clients import new_client_macs, normalize_client_mac
-from .const import DOMAIN, POE_PORT_PATCH_FALLBACK_ERRORS
+from .const import (
+    CONF_ENABLE_CLIENT_BLOCK_SWITCH,
+    DOMAIN,
+    POE_PORT_PATCH_FALLBACK_ERRORS,
+)
 from .coordinator import OmadaClientCoordinator, OmadaSiteCoordinator
 from .entity import OmadaEntity
 
@@ -175,7 +179,9 @@ async def async_setup_entry(  # pylint: disable=too-many-branches,too-many-state
             site_coord.async_add_listener(_async_check_new_device_switches)
         )
 
-    # --- Dynamic client block/unblock switches ---
+    # --- Dynamic client block/unblock switches (optional) ---
+    if not entry.options.get(CONF_ENABLE_CLIENT_BLOCK_SWITCH, True):
+        return
     known_client_macs: set[str] = set()
     client_coordinators: list[OmadaClientCoordinator] = rd.client_coordinators
 
@@ -495,10 +501,10 @@ class OmadaLedSwitch(
         """Initialize the LED switch."""
         super().__init__(coordinator)
         self._attr_translation_key = "led"
-        self._attr_unique_id = f"{DOMAIN}_{coordinator.site_id}_led"
+        self._attr_unique_id = f"{DOMAIN}_{coordinator.entry_site_id}_led"
         # Attach to the site device so the switch shows on its page (GH #127).
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"site_{coordinator.site_id}")},
+            identifiers={(DOMAIN, f"site_{coordinator.entry_site_id}")},
         )
 
     @property
@@ -661,7 +667,7 @@ class OmadaSsidSwitch(
         ).get("scheduleEnable", False)
 
         self._attr_unique_id = (
-            f"omada_open_api_{coordinator.site_id}_ssid_{self._ssid_id}"
+            f"omada_open_api_{coordinator.entry_site_id}_ssid_{self._ssid_id}"
         )
         self._attr_translation_key = "ssid_broadcast"
         self._attr_translation_placeholders = {"ssid_name": self._ssid_name}
