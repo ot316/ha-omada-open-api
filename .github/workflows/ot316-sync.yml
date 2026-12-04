@@ -1,0 +1,101 @@
+# ot316 fork: follow upstream releases automatically.
+# Daily: when bullitt186 publishes a new stable release, merge it into this fork's main
+# (which carries our not-yet-upstream fixes), run the test suite, and publish a fork release
+# vX.Y.Z.N (zip, like upstream's) that the Home Assistant Marketplace installs. If the merge
+# conflicts or the tests fail, nothing is published (Home Assistant keeps the last fork
+# release) and an issue labelled needs-merge is opened; Home Assistant alerts on it.
+# workflow_dispatch with release_only publishes main as it is (after fork-only changes).
+name: ot316 sync
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+    inputs:
+      release_only:
+        description: "Publish a fork release of main now, without merging upstream"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  issues: write
+concurrency: ot316-sync
+jobs:
+  sync:
+    if: github.repository == 'ot316/ha-omada-open-api'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: bullitt186/ha-omada-open-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Latest upstream release
+        id: up
+        run: |
+          tag=$(gh release list -R "$UPSTREAM" --exclude-pre-releases --exclude-drafts -L 1 --json tagName -q '.[0].tagName')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.release_only }}" != "true" ] && git ls-remote --exit-code origin "refs/tags/upstream-merged/$tag" >/dev/null; then
+            echo "Upstream $tag is already merged."; echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Merge it
+        id: merge
+        if: steps.up.outputs.skip != 'true' && inputs.release_only != true
+        run: |
+          tag="${{ steps.up.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --quiet upstream "refs/tags/$tag:refs/tags/$tag"
+          if git merge --no-edit -m "Merge upstream $tag into fork main" "$tag"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > /tmp/conflicts.txt
+            git merge --abort
+            echo "why=the merge conflicts in: $(paste -sd, /tmp/conflicts.txt)" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.up.outputs.skip != 'true' && (steps.merge.outputs.ok == 'true' || inputs.release_only == true)
+        with:
+          python-version: "3.14"
+      - name: Tests
+        id: tests
+        if: steps.up.outputs.skip != 'true' && (steps.merge.outputs.ok == 'true' || inputs.release_only == true)
+        run: |
+          pip install --quiet -r requirements_dev.txt
+          if pytest tests/ -q -x -p no:cacheprovider -n auto; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "why=the test suite fails after the merge" >> "$GITHUB_OUTPUT"; fi
+      - name: Publish a fork release
+        if: steps.tests.outputs.ok == 'true'
+        run: |
+          tag="${{ steps.up.outputs.tag }}"
+          base="${tag#v}"
+          n=$(( $(gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName -q "[.[] | select(.tagName | startswith(\"v$base.\"))] | length") + 1 ))
+          ver="$base.$n"
+          python3 - "$ver" <<'PY'
+          import json, sys
+          p = 'custom_components/omada_open_api/manifest.json'
+          m = json.load(open(p)); m['version'] = sys.argv[1]
+          open(p, 'w').write(json.dumps(m, indent=2) + '\n')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -am "chore(fork): release v$ver (upstream $tag + ot316 fixes)"
+          git push --quiet origin HEAD:main
+          git tag "v$ver" && git push --quiet origin "v$ver"
+          git tag -f "upstream-merged/$tag" && git push --quiet --force origin "upstream-merged/$tag"
+          (cd custom_components/omada_open_api && zip -qr ../../omada_open_api.zip . -x "__pycache__/*" "*.pyc")
+          gh release create "v$ver" omada_open_api.zip -R "$GITHUB_REPOSITORY" --title "v$ver (upstream $tag + ot316 fixes)" \
+            --notes "Upstream [$tag](https://github.com/$UPSTREAM/releases/tag/$tag) with the fixes in this fork that aren't upstream yet. Fork commits: $(git log --oneline "$tag"..HEAD --no-merges | wc -l)."
+          for i in $(gh issue list -R "$GITHUB_REPOSITORY" --label needs-merge --state open --json number -q '.[].number'); do
+            gh issue close "$i" -R "$GITHUB_REPOSITORY" --comment "Released v$ver."
+          done
+      - name: Ask for a manual merge
+        if: steps.up.outputs.skip != 'true' && steps.tests.outputs.ok != 'true'
+        run: |
+          tag="${{ steps.up.outputs.tag }}"
+          why="${{ steps.merge.outputs.why }}${{ steps.tests.outputs.why }}"
+          title="Upstream $tag needs a manual merge"
+          if [ -z "$(gh issue list -R "$GITHUB_REPOSITORY" --label needs-merge --state open --search "$title in:title" --json number -q '.[].number')" ]; then
+            gh issue create -R "$GITHUB_REPOSITORY" --label needs-merge --title "$title" \
+              --body "The daily sync couldn't release upstream $tag automatically: $why. Home Assistant stays on the last fork release until it's merged by hand (merge, run the tests, then run this workflow with release_only)."
+          fi
