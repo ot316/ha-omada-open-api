@@ -1,15 +1,15 @@
 {
-    "domain": "omada_open_api",
-    "name": "TP-Link Omada Open API",
-    "codeowners": [
-        "@bullitt186"
-    ],
-    "config_flow": true,
-    "documentation": "https://github.com/bullitt186/ha-omada-open-api",
-    "integration_type": "hub",
-    "iot_class": "cloud_polling",
-    "issue_tracker": "https://github.com/bullitt186/ha-omada-open-api/issues",
-    "quality_scale": "platinum",
-    "requirements": [],
-    "version": "1.12.1"
+  "domain": "omada_open_api",
+  "name": "TP-Link Omada Open API",
+  "codeowners": [
+    "@bullitt186"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/bullitt186/ha-omada-open-api",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/bullitt186/ha-omada-open-api/issues",
+  "quality_scale": "platinum",
+  "requirements": [],
+  "version": "1.12.1.1"
 }
