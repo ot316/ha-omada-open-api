@@ -338,3 +338,55 @@ async def test_ssid_switch_sanitize_vlan_mode_default(
     sanitized = switch._sanitize_ssid_config(detail)
     assert "vlanId" not in sanitized
     assert "customConfig" not in sanitized.get("vlanSetting", {})
+
+
+async def test_sanitize_ssid_config_adds_missing_mlo_enable(
+    hass: HomeAssistant,
+) -> None:
+    """A controller that leaves mloEnable out of the detail gets it sent as off.
+
+    Without it the update fails with -1001 "Parameter [mloEnable] should not be
+    null" (ER7212PC built-in controller 6.0).
+    """
+    switch = _create_ssid_switch(
+        hass,
+        {
+            "ssidId": "ssid_001",
+            "wlanId": "wlan_001",
+            "ssidName": "HomeWiFi",
+            "broadcast": False,
+        },
+    )
+    sanitized = switch._sanitize_ssid_config(
+        {
+            "ssidId": "ssid_001",
+            "wlanId": "wlan_001",
+            "vlanSetting": {"mode": 0},
+            "broadcast": False,
+        }
+    )
+    assert sanitized["mloEnable"] is False
+
+
+async def test_sanitize_ssid_config_keeps_reported_mlo_enable(
+    hass: HomeAssistant,
+) -> None:
+    """A controller that reports mloEnable keeps its value."""
+    switch = _create_ssid_switch(
+        hass,
+        {
+            "ssidId": "ssid_001",
+            "wlanId": "wlan_001",
+            "ssidName": "HomeWiFi",
+            "broadcast": True,
+        },
+    )
+    sanitized = switch._sanitize_ssid_config(
+        {
+            "ssidId": "ssid_001",
+            "wlanId": "wlan_001",
+            "vlanSetting": {"mode": 0},
+            "mloEnable": True,
+        }
+    )
+    assert sanitized["mloEnable"] is True

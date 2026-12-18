@@ -732,6 +732,12 @@ class OmadaSsidSwitch(
         for field in read_only_fields:
             config.pop(field, None)
 
+        # The update requires mloEnable (Wi-Fi 7 multi-link) but some controllers
+        # leave it out of the SSID detail (ER7212PC built-in controller 6.0):
+        # the update then fails with -1001 "Parameter [mloEnable] should not be
+        # null". Send it off when the controller doesn't report it.
+        config.setdefault("mloEnable", False)
+
         return config
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -758,6 +764,7 @@ class OmadaSsidSwitch(
                     translation_key="ssid_permission_denied",
                     translation_placeholders={"ssid": self._ssid_name},
                 ) from err
+            _LOGGER.warning("Enabling SSID %s failed: %s", self._ssid_name, err)
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="ssid_enable_failed",
@@ -788,6 +795,7 @@ class OmadaSsidSwitch(
                     translation_key="ssid_permission_denied",
                     translation_placeholders={"ssid": self._ssid_name},
                 ) from err
+            _LOGGER.warning("Disabling SSID %s failed: %s", self._ssid_name, err)
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="ssid_disable_failed",
